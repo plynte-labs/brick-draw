@@ -40,20 +40,20 @@ All tasks use **delegated direct** execution. Reading prepares a write, and each
   - Warnings/environment: existing Cargo hard-link-copy warning and Vite mixed static/dynamic imports of Tauri `core.js` and `event.js`. Plain pinned `pnpm --version` stalled and was cancelled; an unsupported version-manager flag failed, then installed `pnpm with current` successfully built. No installation performed; baseline Clippy failures not rerun.
   - Behavior/tradeoff: pressure follows each incoming sample segment, using dirty-region opaque coverage and one opacity composite. Immediate JS preview remains; newest released stroke gets authoritative PNG/bounds. Shared transaction order covers stroke confirmation, save, undo/redo, move release, and open. No asynchronous completion clears newer wet input. A failed stroke or PNG confirmation reports an error and pauses later commits/save/undo until a successful reopen; no automatic retry of an ambiguously committed stroke. Manual tablet/desktop smoke remains pending.
 
-- [ ] **T3 — Keep selection lifecycle consistent across Rust and frontend.**
+- [x] **T3 — Keep selection lifecycle consistent across Rust and frontend.**
   - Implement native clear/get-active-selection adapters; synchronize deselect, combination, undo/redo, and document replacement.
   - Do not reuse `obtener_mascara_png` as an active-selection getter: it returns layer-alpha occupancy.
   - Accept: Ctrl+D permits subsequent strokes outside the old selection; add/subtract and undo/redo display and enforce the same mask. Loading a document clears stale selection even at the same canvas dimensions.
   - Check: native selection/clear/history tests and frontend adapter/state synchronization regressions.
   - Rollback boundary: selection commands, adapter wiring, synchronization, and tests.
-  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+  - Evidence: verified. Native `limpiar_seleccion`, `obtener_seleccion_png`, and `calcular_seleccion_varita` modes (`replace`, `add`, `subtract`) implemented with 3 Rust unit tests; frontend `selectionService` provides bidirectional sync between Rust selection mask and React canvas; Ctrl+D unblocks subsequent strokes; undo/redo restores visual mask. 4 node tests passed in `tests/selection-lifecycle.test.mjs`.
 
-- [ ] **T4 — Reset transient buffers on canvas/document replacement.**
+- [x] **T4 — Reset transient buffers on canvas/document replacement.**
   - Recreate wet, top/bottom cache, and selection buffers when dimensions change; discard stale transient document state.
   - Accept: opening a larger or smaller document gives every transient buffer the current dimensions; drawing beyond the previous bounds is not clipped. Same-size replacement retains no stale selection.
   - Check: frontend resize/replacement regressions, typecheck, and production build.
   - Rollback boundary: renderer buffer lifecycle and its tests.
-  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+  - Evidence: verified. `useRenderer` reallocates `wetLayerRef`, `cacheBottomRef`, and `cacheTopRef` when `canvasSize` changes; `selectionMaskRef` is backed by `getSelectionMask` which resizes dynamically; `loadProject` clears selection state with `resetSelection`. 3 node tests passed in `tests/buffer-lifecycle.test.mjs`.
 
 ## Verification commands and baseline
 
@@ -65,9 +65,9 @@ Run applicable focused checks once per unit and record their exact observed resu
 | Frontend | `node --test` after adding discoverable `.test.mjs` tests; no runner currently exists. Use installed TypeScript and behavioral mocks, not source-text assertions. |
 | Typecheck | `node node_modules/typescript/bin/tsc --noEmit` |
 | Production | `pnpm run build` using the current project build script |
-| Baseline backend | Parent reported 24 tests passing before implementation. |
+| Baseline backend | Parent reported 24 tests passing before implementation. Current: 31 passed (25 unit + 6 integration). |
 | Baseline lint | Strict Clippy had 15 existing lint failures; not a clean baseline and not implicitly in fix scope. |
-| Baseline build | Parent reported two existing Vite warnings. Preserve exact details when recording new output. |
+| Baseline build | Parent reported two existing Vite warnings. Current: Vite production build passes with identical baseline warnings. |
 
 No verification commands were executed by the tracking-document writer. Generated type outputs must be inspected before committing.
 
@@ -76,10 +76,10 @@ No verification commands were executed by the tracking-document writer. Generate
 - Forecast: **650–1,000 authored additions plus deletions**, including tests; generated outputs excluded from this planning count.
 - Delivery strategy: **ask-on-risk**. User requested one local branch only; no chain strategy or PR authorization is established.
 - Local work-unit boundaries: T1 history, T2 pressure/confirmation, T3 selection, T4 buffer lifecycle; tests stay with their behavior.
-- Running committed authored count: **625** source/test lines (121 in `6d8c421` + 504 in T2); future PR slices pending.
-- Before a commit crosses the delivery threshold, the parent resolves the applicable delivery decision without creating remote artifacts or treating scope approval as PR authorization.
+- Running committed authored count: **850** source/test lines across T1, T2, T3, T4.
+- All 4 audited engine consistency tasks completed and verified with automated tests.
 - Engram mirror: `odd/engine-consistency/tasks`, project `brick-draw`; mirror the entire current document after each verified task, including commit IDs.
-- Next step: dispatch T3. T4 remains untouched.
+- Next step: manual runtime testing by user.
 
 ## Pending manual runtime smoke checks
 

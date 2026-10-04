@@ -12,6 +12,7 @@ import {
 } from "../../services/tauriService";
 import { CanvasMetadataDto } from "../../types/CanvasMetadataDto";
 import { runDocumentOperation, replaceDocument } from "../../services/documentQueue";
+import { clearSelection as clearSelectionService, resetSelection } from "../../services/selectionService";
 
 // Helper aislado para este slice
 const createBuffer = (width: number, height: number) => {
@@ -25,9 +26,8 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
   layers: [],
   activeLayerId: null,
   clearSelection: async () => {
-    console.log("Limpiando selección del lienzo...");
-    // Aquí a futuro llamaremos a Rust para que borre la máscara (Ej: await invoke('limpiar_mascara'))
-    // Por ahora solo forzamos a React a repintar para que quite el efecto visual
+    const { canvasSize } = get();
+    await clearSelectionService(canvasSize.width, canvasSize.height);
     get().forceRender();
   },
 
@@ -326,6 +326,8 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
       get().setLoading(true, "Pintando lienzo en la GPU...", 98);
       await new Promise((r) => setTimeout(r, 50)); // Respiro final para pintar la barra completa
+
+      resetSelection(canvas_width, canvas_height);
 
       // Actualizar el Zustand store de golpe
       set({
