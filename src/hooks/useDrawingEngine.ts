@@ -6,6 +6,7 @@ import { useStrokeDryer } from "./engine/useStrokeDryer";
 import { getToolStrategy } from "./engine/tools";
 import { EngineContext } from "./engine/tools/types";
 import { resolvePressure } from "./engine/pressure";
+import { isDocumentReplacing } from "../services/documentQueue";
 
 export const useDrawingEngine = (canvasRef: React.RefObject<HTMLCanvasElement | null>) => {
   const [, setIsDrawing] = useState(false);
@@ -94,7 +95,7 @@ export const useDrawingEngine = (canvasRef: React.RefObject<HTMLCanvasElement | 
     const state = useAppStore.getState();
     const activeLayer = state.layers.find((l) => l.id === state.activeLayerId);
 
-    if (!activeLayer || activeLayer.locked) return null;
+    if (!activeLayer || activeLayer.locked || state.isLoading || isDocumentReplacing()) return null;
     const coords = getCoords(clientX, clientY); // Usamos la nueva matemática
     if (!coords) return null;
 

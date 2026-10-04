@@ -1,8 +1,10 @@
 // src/hooks/engine/useStrokeDryer.ts
 import { useEffect } from "react";
-import { moverCapa, procesarTrazo } from "../../services/tauriService";
+import { moverCapa, isTauri } from "../../services/tauriService";
 import { useAppStore } from "../../store/useStore";
 import { mapPressure } from "./pressureCurve";
+import { confirmStroke } from "./confirmStroke";
+import { commitDocumentOperation, isDocumentReplacing } from "../../services/documentQueue";
 
 interface DryerProps {
   wetLayerRef: React.RefObject<OffscreenCanvas | null>;
@@ -36,6 +38,11 @@ export const useStrokeDryer = ({
         (l) => l.id === state.activeLayerId,
       );
       const { width, height } = state.canvasSize;
+      if (isDocumentReplacing()) {
+        strokePointsRef.current = [];
+        wetLayerRef.current?.getContext("2d")?.clearRect(0, 0, width, height);
+        return;
+      }
 
       // ── ESTABILIZACIÓN — FLUSH del punto final ──
       // El suavizado (EMA) deja el último punto procesado rezagado DETRÁS del cursor. Sin esto el
@@ -77,7 +84,7 @@ export const useStrokeDryer = ({
         // --- AUTO-EXPANSIÓN DINÁMICA DE LA CAPA ---
         if (strokePointsRef.current && strokePointsRef.current.length > 0 && state.settings.tool !== "eraser") {
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-            const padding = state.settings.size * Math.max(0.5, strokePointsRef.current[strokePointsRef.current.length - 1]?.p || 1.0) * 2.0;
+            const padding = state.settings.size * strokePointsRef.current.reduce((max, point) => Math.max(max, point.p), 0.5) * 2.0;
             
             strokePointsRef.current.forEach(p => {
                 if (p.x < minX) minX = p.x;
@@ -143,64 +150,24 @@ export const useStrokeDryer = ({
       // 3. Render final en pantalla
       componerLienzo(false);
 
-      // 4. 🚀 LA MAGIA DE SINCRONIZACIÓN CON RUST
-      if (activeLayer) {
+      // Snapshot and release shared input before any asynchronous confirmation.
+      const pointsThisStroke = strokePointsRef.current?.slice() ?? [];
+      strokePointsRef.current = [];
+      if (!activeLayer || !isTauri()) return;
+      try {
         if (state.settings.tool === "move") {
-          // 🚀 FIX: Ya NO enviamos PNG pesados. Solo mandamos 2 números por el puente. Rendimiento 10/10.
-          moverCapa(activeLayer.id, activeLayer.x, activeLayer.y).catch(
-            console.error
-          );
-        } else if (
-          strokePointsRef.current &&
-          strokePointsRef.current.length > 1
-        ) {
-          // Si es Pincel o Goma, seguimos enviando vectores rápidos
-          // Snapshot de los puntos de ESTE trazo: procesarTrazo es async y, si el usuario arranca
-          // otro trazo durante el await, strokePointsRef.current ya sería del trazo NUEVO.
-          const pointsThisStroke = strokePointsRef.current.slice();
-          try {
-            // 🚀 1. Commit del trazo a Rust (SIEMPRE corre — confirma el dibujo/borrado nativo).
-            const res = await procesarTrazo(
-              activeLayer.id,
-              pointsThisStroke,
-              state.settings.tool,
-              state.settings.color,
-              state.settings.size,
-              state.settings.opacity
-            );
-
-            // ── RACE GUARD ──
-            // Si durante el await empezó un trazo NUEVO (isDrawing volvió a true), NO tocamos los
-            // refs compartidos (wet, strokePoints) ni la composición: ya pertenecen al trazo nuevo.
-            // Antes, el dryer async del trazo anterior limpiaba el wet y reseteaba strokePoints del
-            // trazo nuevo → "la goma no toma desde el clic, arranca desde la mitad del recorrido".
-            if (!isDrawingRef.current) {
-              if (res.success && res.data) {
-                useAppStore
-                  .getState()
-                  .setLayerPosition(activeLayer.id, res.data.x, res.data.y);
-              }
-              const wetCtx = wetLayerRef.current?.getContext("2d");
-              if (wetCtx) {
-                wetCtx.clearRect(
-                  0,
-                  0,
-                  state.canvasSize.width,
-                  state.canvasSize.height,
-                );
-              }
-              componerLienzo(false);
-            }
-          } catch (error) {
-            console.error("Error secando el trazo:", error);
-          }
+          const { id, x, y } = activeLayer;
+          await commitDocumentOperation(async () => {
+            const result = await moverCapa(id, x, y);
+            if (!result.success) throw new Error(result.error);
+          });
+        } else if (pointsThisStroke.length > 1) {
+          await confirmStroke(activeLayer.id, pointsThisStroke, { ...state.settings },
+            () => componerLienzo(isDrawingRef.current));
         }
-      }
-
-      // Reset de puntos SOLO si no hay un trazo nuevo en curso (si lo hay, su onPointerDown ya los
-      // reinicializó; borrarlos acá cortaría el trazo nuevo).
-      if (!isDrawingRef.current && strokePointsRef.current) {
-        strokePointsRef.current.length = 0;
+      } catch (error) {
+        console.error("Stroke confirmation failed:", error);
+        alert(`Stroke could not be confirmed. Save and undo are paused; reopen the project to recover. ${error instanceof Error ? error.message : String(error)}`);
       }
     };
 

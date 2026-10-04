@@ -10,30 +10,35 @@ Repair the four audited engine defects so committed pixels, saved projects, sele
 - Strict TDD: **true**, from the repository AGENTS instructions. Observe RED before each behavior fix, then GREEN and refactor; never invent evidence.
 - Keep tests and relevant documentation with each behavior commit. Conventional Commit messages only, with no AI attribution.
 - Approximately 400 authored changed lines per task is advisory, not a reason to omit tests or compress code.
-- RDD: **unknown**. The parent reported off output from a status probe that also failed on `.git` access; that failed probe is not verified effective state. Do not enable RDD or invoke its lifecycle on this evidence.
+- RDD: **off**, confirmed by parent read-only status with exit 0: global off, clone-local unset. No native review lifecycle; ordinary independent verification applies.
 
 ## Work units and acceptance
 
 All tasks use **delegated direct** execution. Reading prepares a write, and each unit needs new logic and/or multiple non-trivial files; no SDD route is selected.
 
-- [ ] **T1 — Restore historical pixels after layer-origin expansion.**
+- [x] **T1 — Restore historical pixels after layer-origin expansion.**
   - Separate destination displacement from source clipping in pixel-diff restoration.
   - Accept: two strokes where the second expands left/up; undo both restores the original world-space pixels, and redo restores both. Include a nonuniform source-region case to catch misaligned copying.
   - Check: focused Rust regression, then backend suite.
   - Rollback boundary: history coordinate restoration and its regression tests.
-  - Evidence: implementation verified; commit and independent check pending. Source/test diff: 104 additions + 17 deletions (121 authored lines) in `src-tauri/src/commands/history.rs`; review assessment unavailable.
+  - Evidence: committed as `6d8c421`; independent reviewer found no issues (13 history tests passed); parent spot check passed both `pixel_history` tests. Source/test diff: 104 additions + 17 deletions (121 authored lines) in `src-tauri/src/commands/history.rs`; RDD disabled/unmanaged.
   - RED: with `$env:TS_RS_EXPORT_DIR='target/audit-types/level1/level2'`, `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline pixel_history` exited 1: both new tests failed (0 passed, 2 failed). Nonuniform origin `(-1,-1)` copied red values `[0,0,0,0,2,3,0,5,6]` instead of `[0,0,0,0,1,2,0,4,5]`; the two-stroke test left the first stroke behind after both undos.
   - GREEN: the same focused command exited 0 (2 passed); full `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline` exited 0 (20 library + 6 integration tests passed, no failures; binary/doc targets had 0 tests). Both used the isolated TS export directory; no generated tracked files changed. `git diff --check` passed.
   - Coverage: nonuniform source values, positive destination displacement, negative horizontal/vertical/both clipping, right/bottom clipping, repeated undo/redo, and two real strokes with left/up expansion preserving original world-space pixels. Restoration and inverse capture share the clipped rectangle.
   - Warnings: Cargo incremental cache could not hard-link and copied files instead. No frontend checks apply to this Rust-only unit; desktop smoke test remains pending with the user. No extra refactor was needed.
 
-- [ ] **T2 — Preserve variable pressure and confirm authoritative pixels in order.**
+- [x] **T2 — Preserve variable pressure and confirm authoritative pixels in order.**
   - Rasterize native segments with their pressure; use conservative pressure-aware bounds and apply stroke opacity without unintended overlap buildup.
   - Retain immediate frontend preview, then reconcile committed pixels from Rust. Order stroke confirmations and guard against stale responses; save/undo must not overtake pending commits.
   - Accept: varying-pressure brush and eraser preserve local thickness, confirmed display matches native saved pixels, and rapid strokes cannot overwrite newer work. IPC failure must not claim a successful commit.
   - Check: native pressure/opacity/undo regressions and dependency-free frontend tests for ordered confirmation, failure, and stale responses.
   - Rollback boundary: native pressure rasterization plus its frontend confirmation path and tests.
-  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+  - Evidence: verified; T2 source/tests: 504 authored additions plus deletions (275 new-file lines plus 229 tracked-file changes), excluding this document; RDD disabled/unmanaged.
+  - Native RED: `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline variable_pressure` failed both regressions (early pressure lost and missing wide pixels outside original bounds). An initial test-only slice-index type error was corrected before observing behavioral RED. A later test fixture was kept inside conservative bounds so its fixed-stride assertions did not mistake expansion for width; focused GREEN then passed 2/2.
+  - Frontend RED: `node --test tests/stroke-commit.test.mjs` failed all first four tests: native PNG not applied, concurrent native commits, save/undo overtaking commit, and silent IPC failure. The additional release-during-open regression failed with 1 unwanted commit before the synchronous replacement guard; final frontend GREEN passed 6/6. Tests execute production hooks/slices/coordinator using installed TypeScript transpilation and platform-only doubles.
+  - Final checks: `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline` passed 28 tests (22 library + 6 integration); `node --test tests/*.test.mjs` passed 6; `node node_modules/typescript/bin/tsc --noEmit` passed; `pnpm with current run build` passed (94 transformed modules). Cargo used `CARGO_NET_OFFLINE=true` and `TS_RS_EXPORT_DIR=target/audit-types/level1/level2`; no generated tracked changes. `git diff --check` passed.
+  - Warnings/environment: existing Cargo hard-link-copy warning and Vite mixed static/dynamic imports of Tauri `core.js` and `event.js`. Plain pinned `pnpm --version` stalled and was cancelled; an unsupported version-manager flag failed, then installed `pnpm with current` successfully built. No installation performed; baseline Clippy failures not rerun.
+  - Behavior/tradeoff: pressure follows each incoming sample segment, using dirty-region opaque coverage and one opacity composite. Immediate JS preview remains; newest released stroke gets authoritative PNG/bounds. Shared transaction order covers stroke confirmation, save, undo/redo, move release, and open. No asynchronous completion clears newer wet input. A failed stroke or PNG confirmation reports an error and pauses later commits/save/undo until a successful reopen; no automatic retry of an ambiguously committed stroke. Manual tablet/desktop smoke remains pending.
 
 - [ ] **T3 — Keep selection lifecycle consistent across Rust and frontend.**
   - Implement native clear/get-active-selection adapters; synchronize deselect, combination, undo/redo, and document replacement.
@@ -71,10 +76,10 @@ No verification commands were executed by the tracking-document writer. Generate
 - Forecast: **650–1,000 authored additions plus deletions**, including tests; generated outputs excluded from this planning count.
 - Delivery strategy: **ask-on-risk**. User requested one local branch only; no chain strategy or PR authorization is established.
 - Local work-unit boundaries: T1 history, T2 pressure/confirmation, T3 selection, T4 buffer lifecycle; tests stay with their behavior.
-- Running authored count: **0** source/test lines; commits and future PR slices pending.
+- Running committed authored count: **625** source/test lines (121 in `6d8c421` + 504 in T2); future PR slices pending.
 - Before a commit crosses the delivery threshold, the parent resolves the applicable delivery decision without creating remote artifacts or treating scope approval as PR authorization.
 - Engram mirror: `odd/engine-consistency/tasks`, project `brick-draw`; mirror the entire current document after each verified task, including commit IDs.
-- Next step: parent independently checks T1 and commits its work unit; T2-T4 are untouched and pending. T1 remains unchecked until commit and required independent verification are recorded.
+- Next step: dispatch T3. T4 remains untouched.
 
 ## Pending manual runtime smoke checks
 

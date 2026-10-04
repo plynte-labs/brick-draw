@@ -11,6 +11,7 @@ import {
   cargarProyectoBrick,
 } from "../../services/tauriService";
 import { CanvasMetadataDto } from "../../types/CanvasMetadataDto";
+import { runDocumentOperation, replaceDocument } from "../../services/documentQueue";
 
 // Helper aislado para este slice
 const createBuffer = (width: number, height: number) => {
@@ -187,6 +188,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
   saveProject: async (path: string) => {
     try {
+      return await runDocumentOperation(async () => {
       const { layers, activeLayerId, canvasSize } = get();
       if (!isTauri()) {
         console.warn("Modo navegador: No se puede guardar proyecto en disco");
@@ -218,6 +220,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
       console.log("Proyecto guardado con éxito:", res.data);
       return true;
+      });
     } catch (e) {
       console.error("Error al guardar proyecto .brick:", e);
       alert(`Error al guardar el proyecto: ${e instanceof Error ? e.message : String(e)}`);
@@ -227,6 +230,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
   loadProject: async (path: string) => {
     try {
+      return await replaceDocument(async () => {
       if (!isTauri()) {
         console.warn("Modo navegador: No se puede cargar proyecto de disco");
         return false;
@@ -339,6 +343,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
       console.log("Proyecto .brick cargado y renderizado con éxito!");
       return true;
+      });
     } catch (e) {
       get().setLoading(false);
       console.error("Error al cargar proyecto .brick:", e);
