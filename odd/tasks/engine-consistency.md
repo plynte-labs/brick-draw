@@ -1,0 +1,85 @@
+# Engine consistency
+
+Repair the four audited engine defects so committed pixels, saved projects, selections, and undo agree. The user approved the bounded design and local implementation on `codex/fix-engine-consistency`; final manual runtime testing remains user-owned.
+
+## Scope and constraints
+
+- Baseline: `ecd64f0`; parent reported a clean checkout before branch creation.
+- Authorized: local fixes, regression tests, this recovery document, and work-unit commits. No push, PR, merge, remote work, SDD artifacts, or dependency installation.
+- Keep existing React/Tauri/tiny-skia boundaries and the `.brick` format. Route IPC through `tauriService.ts`.
+- Strict TDD: **true**, from the repository AGENTS instructions. Observe RED before each behavior fix, then GREEN and refactor; never invent evidence.
+- Keep tests and relevant documentation with each behavior commit. Conventional Commit messages only, with no AI attribution.
+- Approximately 400 authored changed lines per task is advisory, not a reason to omit tests or compress code.
+- RDD: **unknown**. The parent reported off output from a status probe that also failed on `.git` access; that failed probe is not verified effective state. Do not enable RDD or invoke its lifecycle on this evidence.
+
+## Work units and acceptance
+
+All tasks use **delegated direct** execution. Reading prepares a write, and each unit needs new logic and/or multiple non-trivial files; no SDD route is selected.
+
+- [ ] **T1 — Restore historical pixels after layer-origin expansion.**
+  - Separate destination displacement from source clipping in pixel-diff restoration.
+  - Accept: two strokes where the second expands left/up; undo both restores the original world-space pixels, and redo restores both. Include a nonuniform source-region case to catch misaligned copying.
+  - Check: focused Rust regression, then backend suite.
+  - Rollback boundary: history coordinate restoration and its regression tests.
+  - Evidence: implementation verified; commit and independent check pending. Source/test diff: 104 additions + 17 deletions (121 authored lines) in `src-tauri/src/commands/history.rs`; review assessment unavailable.
+  - RED: with `$env:TS_RS_EXPORT_DIR='target/audit-types/level1/level2'`, `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline pixel_history` exited 1: both new tests failed (0 passed, 2 failed). Nonuniform origin `(-1,-1)` copied red values `[0,0,0,0,2,3,0,5,6]` instead of `[0,0,0,0,1,2,0,4,5]`; the two-stroke test left the first stroke behind after both undos.
+  - GREEN: the same focused command exited 0 (2 passed); full `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline` exited 0 (20 library + 6 integration tests passed, no failures; binary/doc targets had 0 tests). Both used the isolated TS export directory; no generated tracked files changed. `git diff --check` passed.
+  - Coverage: nonuniform source values, positive destination displacement, negative horizontal/vertical/both clipping, right/bottom clipping, repeated undo/redo, and two real strokes with left/up expansion preserving original world-space pixels. Restoration and inverse capture share the clipped rectangle.
+  - Warnings: Cargo incremental cache could not hard-link and copied files instead. No frontend checks apply to this Rust-only unit; desktop smoke test remains pending with the user. No extra refactor was needed.
+
+- [ ] **T2 — Preserve variable pressure and confirm authoritative pixels in order.**
+  - Rasterize native segments with their pressure; use conservative pressure-aware bounds and apply stroke opacity without unintended overlap buildup.
+  - Retain immediate frontend preview, then reconcile committed pixels from Rust. Order stroke confirmations and guard against stale responses; save/undo must not overtake pending commits.
+  - Accept: varying-pressure brush and eraser preserve local thickness, confirmed display matches native saved pixels, and rapid strokes cannot overwrite newer work. IPC failure must not claim a successful commit.
+  - Check: native pressure/opacity/undo regressions and dependency-free frontend tests for ordered confirmation, failure, and stale responses.
+  - Rollback boundary: native pressure rasterization plus its frontend confirmation path and tests.
+  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+
+- [ ] **T3 — Keep selection lifecycle consistent across Rust and frontend.**
+  - Implement native clear/get-active-selection adapters; synchronize deselect, combination, undo/redo, and document replacement.
+  - Do not reuse `obtener_mascara_png` as an active-selection getter: it returns layer-alpha occupancy.
+  - Accept: Ctrl+D permits subsequent strokes outside the old selection; add/subtract and undo/redo display and enforce the same mask. Loading a document clears stale selection even at the same canvas dimensions.
+  - Check: native selection/clear/history tests and frontend adapter/state synchronization regressions.
+  - Rollback boundary: selection commands, adapter wiring, synchronization, and tests.
+  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+
+- [ ] **T4 — Reset transient buffers on canvas/document replacement.**
+  - Recreate wet, top/bottom cache, and selection buffers when dimensions change; discard stale transient document state.
+  - Accept: opening a larger or smaller document gives every transient buffer the current dimensions; drawing beyond the previous bounds is not clipped. Same-size replacement retains no stale selection.
+  - Check: frontend resize/replacement regressions, typecheck, and production build.
+  - Rollback boundary: renderer buffer lifecycle and its tests.
+  - Evidence: RED pending; GREEN pending; commit pending; authored lines pending; review assessment unavailable.
+
+## Verification commands and baseline
+
+Run applicable focused checks once per unit and record their exact observed results above.
+
+| Check | Command / evidence |
+| --- | --- |
+| Backend | `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline` |
+| Frontend | `node --test` after adding discoverable `.test.mjs` tests; no runner currently exists. Use installed TypeScript and behavioral mocks, not source-text assertions. |
+| Typecheck | `node node_modules/typescript/bin/tsc --noEmit` |
+| Production | `pnpm run build` using the current project build script |
+| Baseline backend | Parent reported 24 tests passing before implementation. |
+| Baseline lint | Strict Clippy had 15 existing lint failures; not a clean baseline and not implicitly in fix scope. |
+| Baseline build | Parent reported two existing Vite warnings. Preserve exact details when recording new output. |
+
+No verification commands were executed by the tracking-document writer. Generated type outputs must be inspected before committing.
+
+## Delivery and progress
+
+- Forecast: **650–1,000 authored additions plus deletions**, including tests; generated outputs excluded from this planning count.
+- Delivery strategy: **ask-on-risk**. User requested one local branch only; no chain strategy or PR authorization is established.
+- Local work-unit boundaries: T1 history, T2 pressure/confirmation, T3 selection, T4 buffer lifecycle; tests stay with their behavior.
+- Running authored count: **0** source/test lines; commits and future PR slices pending.
+- Before a commit crosses the delivery threshold, the parent resolves the applicable delivery decision without creating remote artifacts or treating scope approval as PR authorization.
+- Engram mirror: `odd/engine-consistency/tasks`, project `brick-draw`; mirror the entire current document after each verified task, including commit IDs.
+- Next step: parent independently checks T1 and commits its work unit; T2-T4 are untouched and pending. T1 remains unchecked until commit and required independent verification are recorded.
+
+## Pending manual runtime smoke checks
+
+1. Draw two strokes, the second extending left/up; undo both and redo both.
+2. Draw with changing stylus pressure, including eraser and partial opacity; save/reopen and compare. Repeat rapid strokes followed immediately by undo/save.
+3. Select, add/subtract, deselect, undo/redo selection, then paint outside the original selection.
+4. Open larger, smaller, and same-size documents in one session; draw beyond old bounds and confirm no old selection or overlay remains.
+

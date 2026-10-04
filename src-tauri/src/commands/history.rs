@@ -42,20 +42,33 @@ fn restore_region(pixmap: &mut Pixmap, x: u32, y: u32, w: u32, h: u32, pixels: &
     }
 }
 
+// Destination displacement changes where a diff lands, not where its source starts.
+// Only clipping a negative destination skips source columns or rows.
+fn clipped_diff_region(
+    diff: &HistoryDiff,
+    layer_x: f32,
+    layer_y: f32,
+    pixmap: &Pixmap,
+) -> (u32, u32, u32, u32, u32, u32) {
+    let x = i64::from(diff.x) + (diff.layer_x_at_snapshot - layer_x) as i64;
+    let y = i64::from(diff.y) + (diff.layer_y_at_snapshot - layer_y) as i64;
+    let target_x = x.clamp(0, i64::from(pixmap.width())) as u32;
+    let target_y = y.clamp(0, i64::from(pixmap.height())) as u32;
+    let source_x = x.saturating_neg().clamp(0, i64::from(diff.width)) as u32;
+    let source_y = y.saturating_neg().clamp(0, i64::from(diff.height)) as u32;
+    let w = (diff.width - source_x).min(pixmap.width() - target_x);
+    let h = (diff.height - source_y).min(pixmap.height() - target_y);
+    (target_x, target_y, source_x, source_y, w, h)
+}
+
 fn capture_for_redo(
     diff: &HistoryDiff,
     current_layer_x: f32,
     current_layer_y: f32,
     pixmap: &Pixmap,
 ) -> Option<HistoryDiff> {
-    let dx = (diff.layer_x_at_snapshot - current_layer_x) as i32;
-    let dy = (diff.layer_y_at_snapshot - current_layer_y) as i32;
-
-    let target_x = (diff.x as i32 + dx).max(0) as u32;
-    let target_y = (diff.y as i32 + dy).max(0) as u32;
-
-    let w = diff.width.min(pixmap.width().saturating_sub(target_x));
-    let h = diff.height.min(pixmap.height().saturating_sub(target_y));
+    let (target_x, target_y, _, _, w, h) =
+        clipped_diff_region(diff, current_layer_x, current_layer_y, pixmap);
 
     if let Some(pixels) = extract_region(pixmap, target_x, target_y, w, h) {
         Some(HistoryDiff {
@@ -78,19 +91,14 @@ fn capture_for_redo(
 fn restore_pixel_diff(layers: &mut [NativeLayer], diff: &HistoryDiff) {
     if let Some(layer) = layers.iter_mut().find(|l| l.id == diff.layer_id) {
         let mut pixmap = layer.buffer.write();
-        let dx = (diff.layer_x_at_snapshot - layer.x) as i32;
-        let dy = (diff.layer_y_at_snapshot - layer.y) as i32;
-
-        let target_x = (diff.x as i32 + dx).max(0) as u32;
-        let target_y = (diff.y as i32 + dy).max(0) as u32;
-
-        let w = diff.width.min(pixmap.width().saturating_sub(target_x));
-        let h = diff.height.min(pixmap.height().saturating_sub(target_y));
+        let (target_x, target_y, source_x, source_y, w, h) =
+            clipped_diff_region(diff, layer.x, layer.y, &pixmap);
 
         if w > 0 && h > 0 {
             let mut clipped_pixels = Vec::with_capacity((w * h * 4) as usize);
             for dyy in 0..h {
-                let src_row = (dyy * diff.width + target_x.saturating_sub(diff.x)) as usize * 4;
+                let src_row = ((source_y + dyy) as usize * diff.width as usize
+                    + source_x as usize) * 4;
                 let src_end = src_row + w as usize * 4;
                 if src_end <= diff.pixels.len() {
                     clipped_pixels.extend_from_slice(&diff.pixels[src_row..src_end]);
@@ -428,6 +436,85 @@ mod tests {
 
     fn fresh() -> Arc<RwLock<AppState>> {
         Arc::new(RwLock::new(AppState::new()))
+    }
+
+    #[test]
+    fn pixel_history_clips_source_independently_of_destination_shift() {
+        // Each source pixel has a distinct red value, exposing row/column misalignment.
+        for (origin, expected) in [
+            ((-1.0, -1.0), [0, 0, 0, 0, 1, 2, 0, 4, 5]),
+            ((1.0, 1.0), [5, 6, 0, 8, 9, 0, 0, 0, 0]),
+            ((1.0, 0.0), [2, 3, 0, 5, 6, 0, 8, 9, 0]),
+            ((0.0, 1.0), [4, 5, 6, 7, 8, 9, 0, 0, 0]),
+        ] {
+            let state = fresh();
+            anadir_capa_core(&state, "a".into(), 3, 3).unwrap();
+            {
+                let mut s = state.write();
+                s.layers[0].x = origin.0;
+                s.layers[0].y = origin.1;
+                s.history.record(HistoryOp::PixelDiff(HistoryDiff {
+                    layer_id: "a".into(), x: 0, y: 0, width: 3, height: 3,
+                    pixels: (1..=9).flat_map(|red| [red, 0, 0, 255]).collect(),
+                    layer_x_at_snapshot: 0.0, layer_y_at_snapshot: 0.0,
+                }));
+            }
+            let red_values = || {
+                state.read().layers[0].buffer.read().data()
+                    .chunks_exact(4).map(|pixel| pixel[0]).collect::<Vec<_>>()
+            };
+            assert!(deshacer_core(&state).unwrap().is_some());
+            assert_eq!(red_values(), expected, "origin {origin:?}");
+            assert!(rehacer_core(&state).unwrap().is_some());
+            assert_eq!(red_values(), [0; 9], "redo restores the clipped destination");
+            assert!(deshacer_core(&state).unwrap().is_some());
+            assert_eq!(red_values(), expected, "repeated undo preserves source alignment");
+        }
+    }
+
+    #[test]
+    fn pixel_history_two_strokes_roundtrip_after_left_up_expansion() {
+        use crate::commands::draw::{procesar_trazo_core, PuntoTrazo};
+        use std::collections::BTreeMap;
+
+        let state = fresh();
+        anadir_capa_core(&state, "a".into(), 32, 32).unwrap();
+        state.read().layers[0].buffer.write().data_mut()[0..4]
+            .copy_from_slice(&[0, 255, 0, 255]);
+        let world_pixels = || {
+            let s = state.read();
+            let layer = &s.layers[0];
+            let buffer = layer.buffer.read();
+            buffer.data().chunks_exact(4).enumerate()
+                .filter(|(_, pixel)| pixel[3] != 0)
+                .map(|(i, pixel)| ((
+                    i as i32 % buffer.width() as i32 + layer.x as i32,
+                    i as i32 / buffer.width() as i32 + layer.y as i32,
+                ), pixel.to_vec())).collect::<BTreeMap<_, _>>()
+        };
+        let initial = world_pixels();
+        let draw = |start, end| {
+            procesar_trazo_core(&state, "a".into(), vec![
+                PuntoTrazo { x: start, y: start, p: 1.0 },
+                PuntoTrazo { x: end, y: end, p: 1.0 },
+            ], "brush".into(), "#ff0000".into(), 2.0, 1.0).unwrap();
+        };
+        draw(12.0, 20.0);
+        let first = world_pixels();
+        assert_ne!(first, initial);
+        draw(-12.0, -4.0);
+        let both = world_pixels();
+        assert_ne!(both, first);
+        assert!(layer_xy(&state, "a").0 < 0.0);
+        assert!(layer_xy(&state, "a").1 < 0.0);
+        for expected in [&first, &initial] {
+            assert!(deshacer_core(&state).unwrap().is_some());
+            assert_eq!(&world_pixels(), expected);
+        }
+        for expected in [&first, &both] {
+            assert!(rehacer_core(&state).unwrap().is_some());
+            assert_eq!(&world_pixels(), expected);
+        }
     }
 
     fn layer_xy(state: &Arc<RwLock<AppState>>, id: &str) -> (f32, f32) {
