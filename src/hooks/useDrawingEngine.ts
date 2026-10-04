@@ -7,12 +7,24 @@ import { getToolStrategy } from "./engine/tools";
 import { EngineContext } from "./engine/tools/types";
 import { resolvePressure } from "./engine/pressure";
 import { isDocumentReplacing } from "../services/documentQueue";
+import {
+  clearSelection,
+  hasActiveSelection,
+  subscribeSelection,
+} from "../services/selectionService";
 
 export const useDrawingEngine = (canvasRef: React.RefObject<HTMLCanvasElement | null>) => {
   const [, setIsDrawing] = useState(false);
   const isDrawingRef = useRef(false);
   const isRendering = useRef(false);
-  const hasSelectionRef = useRef(false);
+  const hasSelectionRef = useRef(hasActiveSelection());
+
+  useEffect(() => {
+    hasSelectionRef.current = hasActiveSelection();
+    return subscribeSelection(() => {
+      hasSelectionRef.current = hasActiveSelection();
+    });
+  }, []);
 
   const currentPoint = useRef({ x: 0, y: 0 });
   const lastPoint = useRef({ x: 0, y: 0 });
@@ -29,23 +41,19 @@ export const useDrawingEngine = (canvasRef: React.RefObject<HTMLCanvasElement | 
     componerLienzo,
   } = useRenderer(canvasRef);
 
-  // Deseleccionar (se mantiene igual, usando tamaño dinámico)
+  // Deseleccionar (limpia máscara visual y activa en Rust)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
-        hasSelectionRef.current = false;
-        if (selectionMaskRef.current) {
-          const { width, height } = useAppStore.getState().canvasSize;
-          const ctx = selectionMaskRef.current.getContext("2d");
-          ctx?.clearRect(0, 0, width, height);
-        }
+        const { width, height } = useAppStore.getState().canvasSize;
+        clearSelection(width, height).catch(console.error);
         componerLienzo(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectionMaskRef, componerLienzo]);
+  }, [componerLienzo]);
 
   useStrokeDryer({
     wetLayerRef,

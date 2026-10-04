@@ -9,6 +9,7 @@ import {
 import { UndoResult } from "../types/UndoResult";
 import { Layer } from "../store/types";
 import { runDocumentOperation } from "../services/documentQueue";
+import { syncSelectionFromRust } from "../services/selectionService";
 
 export const useHotkeys = () => {
   const { setSettings, forceRender, setModifiers } = useAppStore();
@@ -150,7 +151,8 @@ export const useHotkeys = () => {
       }
 
       case "selection": {
-        // The native selection mask lives in Rust; just repaint so the overlay reflects it.
+        const { canvasSize } = useAppStore.getState();
+        await syncSelectionFromRust(canvasSize.width, canvasSize.height).catch(console.error);
         forceRender();
         break;
       }
