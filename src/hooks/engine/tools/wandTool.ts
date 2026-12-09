@@ -1,8 +1,9 @@
 import { calcularSeleccionVarita } from "../../../services/tauriService";
+import { applySelectionPng } from "../../../services/selectionService";
 import { DrawingToolStrategy } from "./types";
 
 export const wandTool: DrawingToolStrategy = {
-  onPointerDown: async ({ state, coords, refs, actions }) => {
+  onPointerDown: async ({ state, coords, actions }) => {
     const activeLayer = state.layers.find((l) => l.id === state.activeLayerId);
     if (!activeLayer) return;
 
@@ -16,42 +17,24 @@ export const wandTool: DrawingToolStrategy = {
     try {
       console.log("🪄 Calculando selección de varita...");
 
+      const { modifiers, canvasSize } = state;
+      const modo = modifiers.shift ? "add" : modifiers.ctrl ? "subtract" : "replace";
+
       const res = await calcularSeleccionVarita(
         activeLayer.id,
         globalStartX,
         globalStartY,
-        0.15
+        0.15,
+        modo
       );
       if (!res.success) throw new Error(res.error);
-      const maskBytes = res.data;
 
-      const blob = new Blob([new Uint8Array(maskBytes)], { type: "image/png" });
-      const imgBitmap = await createImageBitmap(blob);
-
-      if (refs.selectionMask?.current) {
-        const selCtx = refs.selectionMask.current.getContext("2d");
-        if (selCtx) {
-          const { modifiers, canvasSize } = state;
-
-          if (modifiers.shift) {
-            selCtx.globalCompositeOperation = "source-over";
-          } else if (modifiers.ctrl) {
-            selCtx.globalCompositeOperation = "destination-out";
-          } else {
-            selCtx.globalCompositeOperation = "source-over";
-            selCtx.clearRect(0, 0, canvasSize.width, canvasSize.height);
-          }
-
-          // 🚀 Dibujamos la máscara directamente en el origen (0,0)
-          selCtx.drawImage(imgBitmap, 0, 0);
-
-          refs.hasSelection.current = true;
-          actions.componerLienzo(false);
-        }
-      }
+      await applySelectionPng(res.data, canvasSize.width, canvasSize.height);
+      actions.componerLienzo(false);
     } catch (error) {
       console.error("Error en la varita:", error);
     }
   },
   onPointerMove: () => false,
 };
+

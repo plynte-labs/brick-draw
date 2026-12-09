@@ -809,6 +809,7 @@ pub fn cargar_proyecto_brick_core(
         state_lock.canvas_height = metadata.canvas_height;
         state_lock.active_layer_id = metadata.active_layer_id.clone();
         state_lock.layers = new_layers;
+        state_lock.active_selection = None;
     }
 
     Ok(ProyectoBrickResponse {

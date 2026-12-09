@@ -44,6 +44,8 @@ pub fn run() {
             commands::layers::mover_capa,
 
             commands::selector::calcular_seleccion_varita,
+            commands::selector::limpiar_seleccion,
+            commands::selector::obtener_seleccion_png,
 
             commands::history::deshacer,
             commands::history::rehacer,

@@ -11,6 +11,8 @@ import {
   cargarProyectoBrick,
 } from "../../services/tauriService";
 import { CanvasMetadataDto } from "../../types/CanvasMetadataDto";
+import { runDocumentOperation, replaceDocument } from "../../services/documentQueue";
+import { clearSelection as clearSelectionService, resetSelection } from "../../services/selectionService";
 
 // Helper aislado para este slice
 const createBuffer = (width: number, height: number) => {
@@ -24,9 +26,8 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
   layers: [],
   activeLayerId: null,
   clearSelection: async () => {
-    console.log("Limpiando selección del lienzo...");
-    // Aquí a futuro llamaremos a Rust para que borre la máscara (Ej: await invoke('limpiar_mascara'))
-    // Por ahora solo forzamos a React a repintar para que quite el efecto visual
+    const { canvasSize } = get();
+    await clearSelectionService(canvasSize.width, canvasSize.height);
     get().forceRender();
   },
 
@@ -187,6 +188,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
   saveProject: async (path: string) => {
     try {
+      return await runDocumentOperation(async () => {
       const { layers, activeLayerId, canvasSize } = get();
       if (!isTauri()) {
         console.warn("Modo navegador: No se puede guardar proyecto en disco");
@@ -218,6 +220,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
       console.log("Proyecto guardado con éxito:", res.data);
       return true;
+      });
     } catch (e) {
       console.error("Error al guardar proyecto .brick:", e);
       alert(`Error al guardar el proyecto: ${e instanceof Error ? e.message : String(e)}`);
@@ -227,6 +230,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
   loadProject: async (path: string) => {
     try {
+      return await replaceDocument(async () => {
       if (!isTauri()) {
         console.warn("Modo navegador: No se puede cargar proyecto de disco");
         return false;
@@ -323,6 +327,8 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
       get().setLoading(true, "Pintando lienzo en la GPU...", 98);
       await new Promise((r) => setTimeout(r, 50)); // Respiro final para pintar la barra completa
 
+      resetSelection(canvas_width, canvas_height);
+
       // Actualizar el Zustand store de golpe
       set({
         canvasSize: { width: canvas_width, height: canvas_height },
@@ -339,6 +345,7 @@ export const createLayerSlice: AppSlice<LayerSlice> = (set, get) => ({
 
       console.log("Proyecto .brick cargado y renderizado con éxito!");
       return true;
+      });
     } catch (e) {
       get().setLoading(false);
       console.error("Error al cargar proyecto .brick:", e);

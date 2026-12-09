@@ -1,6 +1,10 @@
-// src/hooks/engine/useRenderer.ts
 import { useRef, useEffect } from "react";
 import { useAppStore } from "../../store/useStore";
+import {
+  getSelectionMask,
+  hasActiveSelection,
+  subscribeSelection,
+} from "../../services/selectionService";
 
 export const useRenderer = (
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
@@ -49,27 +53,41 @@ useEffect(() => {
   // Le decimos que vigile al contenedor del Canvas
   resizeObserver.observe(parent);
 
-  // Los Buffers (El Mundo) mantienen su tamaño lógico
-  if (!wetLayerRef.current)
+  // Los Buffers (El Mundo) mantienen su tamaño lógico y se redimensionan si canvasSize cambia
+  if (
+    !wetLayerRef.current ||
+    wetLayerRef.current.width !== canvasSize.width ||
+    wetLayerRef.current.height !== canvasSize.height
+  ) {
     wetLayerRef.current = new OffscreenCanvas(
       canvasSize.width,
       canvasSize.height,
     );
-  if (!cacheBottomRef.current)
+  }
+  if (
+    !cacheBottomRef.current ||
+    cacheBottomRef.current.width !== canvasSize.width ||
+    cacheBottomRef.current.height !== canvasSize.height
+  ) {
     cacheBottomRef.current = new OffscreenCanvas(
       canvasSize.width,
       canvasSize.height,
     );
-  if (!cacheTopRef.current)
+  }
+  if (
+    !cacheTopRef.current ||
+    cacheTopRef.current.width !== canvasSize.width ||
+    cacheTopRef.current.height !== canvasSize.height
+  ) {
     cacheTopRef.current = new OffscreenCanvas(
       canvasSize.width,
       canvasSize.height,
     );
-  if (!selectionMaskRef.current)
-    selectionMaskRef.current = new OffscreenCanvas(
-      canvasSize.width,
-      canvasSize.height,
-    );
+  }
+  selectionMaskRef.current = getSelectionMask(
+    canvasSize.width,
+    canvasSize.height,
+  );
 
   const timeout = setTimeout(() => {
     const state = useAppStore.getState();
@@ -197,13 +215,19 @@ useEffect(() => {
       });
     }
 
-    if (selectionMaskRef.current) {
+    if (hasActiveSelection() && selectionMaskRef.current) {
       screenCtx.globalAlpha = 0.35;
       screenCtx.drawImage(selectionMaskRef.current, 0, 0);
     }
 
     screenCtx.restore(); // Quitamos la cámara para el siguiente frame
   };
+
+  useEffect(() => {
+    return subscribeSelection(() => {
+      componerLienzo(false);
+    });
+  }, []);
 
   useEffect(() => {
     componerLienzo(false);

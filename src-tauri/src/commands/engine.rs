@@ -18,6 +18,7 @@ pub fn reiniciar_motor(state: State<'_, Arc<RwLock<AppState>>>) -> Result<(), St
     
     state_lock.history.undo_stack.clear();
     state_lock.history.redo_stack.clear();
+    state_lock.active_selection = None;
     
     Ok(())
 }

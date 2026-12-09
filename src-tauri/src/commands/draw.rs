@@ -75,8 +75,8 @@ pub fn procesar_trazo_core(
     // the inner buffer alone — other layers' reads proceed concurrently. Phase 3 (short outer write): push
     // the HistoryDiff with the post-resize offsets captured in Phase 1.
 
-    let presion_prom = puntos.last().map(|p| p.p).unwrap_or(0.5);
-    let padding = size * presion_prom.max(0.5) * 2.0;
+    let max_pressure = puntos.iter().map(|p| p.p.clamp(0.0, 1.0)).fold(0.0, f32::max);
+    let padding = size * max_pressure.max(0.5) * 2.0;
 
     let mut min_x = std::f32::INFINITY;
     let mut min_y = std::f32::INFINITY;
@@ -184,52 +184,34 @@ pub fn procesar_trazo_core(
         }
 
         // ── DRAWING ──
+        // Rasterize opaque coverage first; apply opacity once, not at every segment joint.
+        if dirty_w == 0 || dirty_h == 0 { return Ok(bounds_update); }
+        let mut coverage = Pixmap::new(dirty_w, dirty_h)
+            .ok_or_else(|| "Unable to allocate stroke coverage".to_string())?;
         let mut paint = Paint::default();
-        if tool == "eraser" {
-            paint.blend_mode = BlendMode::DestinationOut;
-            paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, opacity).unwrap_or(Color::TRANSPARENT));
-        } else {
-            paint.blend_mode = BlendMode::SourceOver;
-            paint.set_color(hex_a_color(&color, opacity));
-        }
-
-        let mut stroke = Stroke::default();
-        stroke.line_cap = LineCap::Round;
-        stroke.line_join = LineJoin::Round;
-        stroke.width = size * presion_prom * 2.0;
-
-        let mut pb = PathBuilder::new();
-        pb.move_to(puntos[0].x - offset_x, puntos[0].y - offset_y);
-        for i in 1..puntos.len() {
-            pb.line_to(puntos[i].x - offset_x, puntos[i].y - offset_y);
-        }
-
-        if let Some(path) = pb.finish() {
-            let needs_heavy_buffer = mask_opt.is_some() || (tool == "eraser" && puntos.len() > 5);
-
-            if needs_heavy_buffer {
-                if let Some(mut temp_pixmap) = Pixmap::new(pixmap.width(), pixmap.height()) {
-                    let mut temp_paint = paint.clone();
-                    temp_paint.blend_mode = BlendMode::SourceOver;
-                    if tool == "eraser" {
-                        temp_paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, opacity).unwrap_or(Color::TRANSPARENT));
-                    }
-                    temp_pixmap.stroke_path(&path, &temp_paint, &stroke, Transform::identity(), None);
-
-                    if let Some(mask) = mask_opt {
-                        let mut mask_paint = PixmapPaint::default();
-                        mask_paint.blend_mode = BlendMode::DestinationIn;
-                        temp_pixmap.draw_pixmap(-offset_x as i32, -offset_y as i32, mask.as_ref(), &mask_paint, Transform::identity(), None);
-                    }
-
-                    let mut final_paint = PixmapPaint::default();
-                    final_paint.blend_mode = if tool == "eraser" { BlendMode::DestinationOut } else { BlendMode::SourceOver };
-                    pixmap.draw_pixmap(0, 0, temp_pixmap.as_ref(), &final_paint, Transform::identity(), None);
-                }
-            } else {
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        paint.set_color(if tool == "eraser" { Color::BLACK } else { hex_a_color(&color, 1.0) });
+        let mut stroke = Stroke { line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+        for segment in puntos.windows(2) {
+            // Match the preview: each sample's pressure controls its incoming segment.
+            stroke.width = size * segment[1].p.clamp(0.0, 1.0) * 2.0;
+            if stroke.width <= 0.0 { continue; }
+            let mut pb = PathBuilder::new();
+            pb.move_to(segment[0].x - offset_x - dirty_min_x as f32, segment[0].y - offset_y - dirty_min_y as f32);
+            pb.line_to(segment[1].x - offset_x - dirty_min_x as f32, segment[1].y - offset_y - dirty_min_y as f32);
+            if let Some(path) = pb.finish() {
+                coverage.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
+        if let Some(mask) = mask_opt {
+            let mask_paint = PixmapPaint { blend_mode: BlendMode::DestinationIn, ..PixmapPaint::default() };
+            coverage.draw_pixmap(-offset_x as i32 - dirty_min_x, -offset_y as i32 - dirty_min_y, mask.as_ref(), &mask_paint, Transform::identity(), None);
+        }
+        let final_paint = PixmapPaint {
+            opacity,
+            blend_mode: if tool == "eraser" { BlendMode::DestinationOut } else { BlendMode::SourceOver },
+            ..PixmapPaint::default()
+        };
+        pixmap.draw_pixmap(dirty_min_x, dirty_min_y, coverage.as_ref(), &final_paint, Transform::identity(), None);
     } // ── inner buffer guard dropped ──
 
     // ── PHASE 3: short outer write lock — push the HistoryDiff (ordering: AFTER the raster) ──
@@ -246,6 +228,51 @@ mod tests {
     use super::*;
     use crate::commands::history::deshacer_core;
     use crate::commands::layers::anadir_capa_core;
+
+    #[test]
+    fn variable_pressure_preserves_local_brush_and_eraser_widths() {
+        use crate::commands::history::rehacer_core;
+        for tool in ["brush", "eraser"] {
+            let state = Arc::new(RwLock::new(AppState::new()));
+            anadir_capa_core(&state, "a".into(), 100, 100).unwrap();
+            if tool == "eraser" {
+                state.read().layers[0].buffer.write().fill(Color::WHITE);
+            }
+            let before = state.read().layers[0].buffer.read().data().to_vec();
+            procesar_trazo_core(&state, "a".into(), vec![
+                PuntoTrazo { x: 20.0, y: 50.0, p: 1.0 },
+                PuntoTrazo { x: 40.0, y: 50.0, p: 1.0 },
+                PuntoTrazo { x: 65.0, y: 50.0, p: 0.25 },
+                PuntoTrazo { x: 80.0, y: 50.0, p: 0.25 },
+            ], tool.into(), "#ff0000".into(), 8.0, 0.5).unwrap();
+            let after = state.read().layers[0].buffer.read().data().to_vec();
+            let alpha = |x: usize, y: usize| after[(y * 100 + x) * 4 + 3];
+            let untouched = if tool == "eraser" { 255 } else { 0 };
+            assert_ne!(alpha(20, 56), untouched, "early high pressure must stay wide: {tool}");
+            assert_eq!(alpha(80, 56), untouched, "late low pressure must stay thin: {tool}");
+            assert!((126..=129).contains(&alpha(40, 50)), "opacity applies once at segment overlap");
+            assert!(deshacer_core(&state).unwrap().is_some());
+            assert_eq!(state.read().layers[0].buffer.read().data(), before);
+            assert!(rehacer_core(&state).unwrap().is_some());
+            assert_eq!(state.read().layers[0].buffer.read().data(), after);
+        }
+    }
+
+    #[test]
+    fn variable_pressure_bounds_include_early_wide_segments() {
+        let state = Arc::new(RwLock::new(AppState::new()));
+        anadir_capa_core(&state, "a".into(), 32, 32).unwrap();
+        let bounds = procesar_trazo_core(&state, "a".into(), vec![
+            PuntoTrazo { x: 2.0, y: 2.0, p: 1.0 },
+            PuntoTrazo { x: 12.0, y: 2.0, p: 1.0 },
+            PuntoTrazo { x: 20.0, y: 20.0, p: 0.1 },
+        ], "brush".into(), "#ff0000".into(), 8.0, 1.0).unwrap().unwrap();
+        let s = state.read();
+        let buffer = s.layers[0].buffer.read();
+        let x = (7.0 - bounds.x) as u32;
+        let y = (-5.0 - bounds.y) as u32;
+        assert!(buffer.pixel(x, y).unwrap().alpha() > 0, "early wide pixels outside original bounds are retained");
+    }
 
     // honest-concurrency-tests (CONC-5): tests call the `_core` fns with a real `Arc<RwLock<AppState>>`.
     // The old `mock_state` `std::mem::transmute(&T -> tauri::State)` helper (undefined behavior) is gone.

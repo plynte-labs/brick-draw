@@ -237,14 +237,30 @@ export const calcularSeleccionVarita = async (
   idCapa: string,
   startX: number,
   startY: number,
-  tolerancia: number
+  tolerancia: number,
+  modo?: "replace" | "add" | "subtract"
 ): Promise<TauriResult<number[]>> => {
   return safeInvoke<number[]>("calcular_seleccion_varita", {
     idCapa,
     startX,
     startY,
     tolerancia,
+    modo: modo ?? "replace",
   });
+};
+
+/**
+ * Limpia la selección activa en Rust y registra la operación en el historial.
+ */
+export const limpiarSeleccion = async (): Promise<TauriResult<void>> => {
+  return safeInvoke<void>("limpiar_seleccion");
+};
+
+/**
+ * Obtiene la máscara PNG de la selección activa en Rust (o null si no hay selección).
+ */
+export const obtenerSeleccionPng = async (): Promise<TauriResult<number[] | null>> => {
+  return safeInvoke<number[] | null>("obtener_seleccion_png");
 };
 
 /**

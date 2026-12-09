@@ -32,16 +32,16 @@
     },
     {
       "role": "Build Worker",
-      "name": "KimiBuildWorker",
+      "name": "AgentBuildWorker",
       "model": "kimi-k2.6",
       "description": "Ejecución de builds y compilaciones"
     },
     {
       "role": "Build Fixer",
-      "name": "JuniorQwen",
+      "name": "AgentBuildFixer",
       "model": "MiMo 2.5V Pro",
       "description": "Diagnóstico y corrección de builds fallidos"
     }
   ],
-  "last_updated": "2026-06-01"
+  "last_updated": "2026-12-08"
 }

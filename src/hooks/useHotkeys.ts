@@ -8,6 +8,8 @@ import {
 } from "../services/tauriService";
 import { UndoResult } from "../types/UndoResult";
 import { Layer } from "../store/types";
+import { runDocumentOperation } from "../services/documentQueue";
+import { syncSelectionFromRust } from "../services/selectionService";
 
 export const useHotkeys = () => {
   const { setSettings, forceRender, setModifiers } = useAppStore();
@@ -149,7 +151,8 @@ export const useHotkeys = () => {
       }
 
       case "selection": {
-        // The native selection mask lives in Rust; just repaint so the overlay reflects it.
+        const { canvasSize } = useAppStore.getState();
+        await syncSelectionFromRust(canvasSize.width, canvasSize.height).catch(console.error);
         forceRender();
         break;
       }
@@ -175,10 +178,11 @@ export const useHotkeys = () => {
         if (e.key.toLowerCase() === "z" && !e.shiftKey) {
           e.preventDefault();
           if (isTauri()) {
-            const res = await deshacer();
-            if (res.success && res.data) {
-              await applyUndoResult(res.data);
-            }
+            await runDocumentOperation(async () => {
+              const res = await deshacer();
+              if (!res.success) throw new Error(res.error);
+              if (res.data) await applyUndoResult(res.data);
+            }).catch(error => alert(`Undo failed: ${String(error)}`));
           }
         }
         if (
@@ -187,10 +191,11 @@ export const useHotkeys = () => {
         ) {
           e.preventDefault();
           if (isTauri()) {
-            const res = await rehacer();
-            if (res.success && res.data) {
-              await applyUndoResult(res.data);
-            }
+            await runDocumentOperation(async () => {
+              const res = await rehacer();
+              if (!res.success) throw new Error(res.error);
+              if (res.data) await applyUndoResult(res.data);
+            }).catch(error => alert(`Redo failed: ${String(error)}`));
           }
         }
         return;
