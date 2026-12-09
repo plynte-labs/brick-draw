@@ -564,7 +564,7 @@ pub fn guardar_proyecto_brick_core(
     }
 
     // ── Opciones de compresión Deflate al máximo para los bytes crudos ──
-    let options = zip::write::FileOptions::default()
+    let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(9));
 
@@ -1049,7 +1049,7 @@ mod tests {
         {
             let f = std::fs::File::create(&path).unwrap();
             let mut zipw = zip::ZipWriter::new(f);
-            let opts = zip::write::FileOptions::default()
+            let opts = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Stored);
             let canvas_json = r#"{"canvas_width":64,"canvas_height":64,"active_layer_id":"mal","version":"1.0.0","layers":[{"id":"mal","name":"M","opacity":1.0,"visible":true,"locked":false,"x":0.0,"y":0.0,"width":70000,"height":70000}]}"#;
             zipw.start_file("canvas.json", opts).unwrap();
