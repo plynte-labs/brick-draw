@@ -1,237 +1,519 @@
 // src/components/CanvasSetupModal.tsx
-import React, { useState } from 'react';
-import { FaImage, FaMobileAlt, FaExpandArrowsAlt, FaCheck, FaFolderOpen, FaGithub } from 'react-icons/fa';
+import React, { useMemo, useState } from "react";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@ui-sdk/react/collapsible";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import {
+  NumberInput,
+  NumberInputControl,
+  NumberInputDecrement,
+  NumberInputGroup,
+  NumberInputIncrement,
+  NumberInputScrubArea,
+} from "@ui-sdk/react/number-input";
+import {
+  FaCheck,
+  FaChevronDown,
+  FaDesktop,
+  FaExchangeAlt,
+  FaExpandArrowsAlt,
+  FaFolderOpen,
+  FaGithub,
+  FaMinus,
+  FaMobileAlt,
+  FaPlus,
+  FaSlidersH,
+  FaSquare,
+} from "react-icons/fa";
+import type { IconType } from "react-icons";
+import {
+  StudioPillGroup,
+  StudioPillItem,
+  StudioTooltip,
+} from "./Toolbar/primitives/brushPrimitives";
 
 interface CanvasSize {
-    width: number;
-    height: number;
+  width: number;
+  height: number;
 }
 
 interface Props {
-    onStart: (size: CanvasSize) => void;
-    onImport: () => void;
+  onStart: (size: CanvasSize) => void;
+  onImport: () => void;
 }
 
-const PRESETS = [
-    { id: 'horizontal', name: 'Post Horizontal', width: 1080, height: 608, ratio: '1.91:1', icon: <FaMobileAlt className='rotate-90'/> },
-    { id: 'vertical-classic', name: 'Vertical Post (Classic)', width: 1080, height: 1350, ratio: '4:5', icon: <FaMobileAlt /> },
-    { id: 'vertical-new', name: 'Vertical Post (New)', width: 1080, height: 1440, ratio: '3:4', icon: <FaMobileAlt /> },
-    { id: 'stories', name: 'Stories / Reels', width: 1080, height: 1920, ratio: '9:16', icon: <FaMobileAlt /> },
+interface CanvasPreset {
+  id: string;
+  name: string;
+  tag: string;
+  width: number;
+  height: number;
+  ratio: string;
+  icon: IconType;
+  rotateIcon?: boolean;
+}
+
+const MIN_DIMENSION = 100;
+const MAX_DIMENSION = 3840;
+
+const PRESETS: readonly CanvasPreset[] = [
+  {
+    id: "vertical-new",
+    name: "Vertical Post",
+    tag: "Feed moderno",
+    width: 1080,
+    height: 1440,
+    ratio: "3:4",
+    icon: FaMobileAlt,
+  },
+  {
+    id: "vertical-classic",
+    name: "Classic 4:5",
+    tag: "Retrato editorial",
+    width: 1080,
+    height: 1350,
+    ratio: "4:5",
+    icon: FaMobileAlt,
+  },
+  {
+    id: "stories",
+    name: "Stories / Reels",
+    tag: "Pantalla completa",
+    width: 1080,
+    height: 1920,
+    ratio: "9:16",
+    icon: FaMobileAlt,
+  },
+  {
+    id: "square",
+    name: "Square 1:1",
+    tag: "Avatar / Portada",
+    width: 1080,
+    height: 1080,
+    ratio: "1:1",
+    icon: FaSquare,
+  },
+  {
+    id: "horizontal",
+    name: "Post Horizontal",
+    tag: "Banner panorámico",
+    width: 1080,
+    height: 608,
+    ratio: "1.91:1",
+    icon: FaMobileAlt,
+    rotateIcon: true,
+  },
+  {
+    id: "fhd-landscape",
+    name: "Full HD 16:9",
+    tag: "Ilustración widescreen",
+    width: 1920,
+    height: 1080,
+    ratio: "16:9",
+    icon: FaDesktop,
+  },
 ];
 
+const clampDimension = (val: number | null, fallback = 1080): number => {
+  if (val === null || Number.isNaN(val)) return fallback;
+  return Math.round(Math.min(MAX_DIMENSION, Math.max(MIN_DIMENSION, val)));
+};
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+const formatAspectRatio = (w: number, h: number): string => {
+  const divisor = gcd(w, h);
+  const rw = Math.round(w / divisor);
+  const rh = Math.round(h / divisor);
+  if (rw <= 24 && rh <= 24) return `${rw}:${rh}`;
+  return `${(w / h).toFixed(2)}:1`;
+};
+
 export const CanvasSetupModal: React.FC<Props> = ({ onStart, onImport }) => {
-    const [selectedId, setSelectedId] = useState<string>('vertical-new');
-    const [customWidth, setCustomWidth] = useState<number | string>(1080);
-    const [customHeight, setCustomHeight] = useState<number | string>(1080);
+  const [width, setWidth] = useState<number | null>(1080);
+  const [height, setHeight] = useState<number | null>(1440);
+  const [isCustomOpen, setIsCustomOpen] = useState(false);
 
-    const MAX_DIMENSION = 3840;
-    const MIN_DIMENSION = 100;
+  const safeWidth = clampDimension(width, 1080);
+  const safeHeight = clampDimension(height, 1440);
 
-    const handleStart = () => {
-        if (selectedId === 'custom') {
-            let width = Number(customWidth);
-            let height = Number(customHeight);
-
-            if (isNaN(width) || width < MIN_DIMENSION) width = 1080;
-            if (isNaN(height) || height < MIN_DIMENSION) height = 1080;
-
-            width = Math.min(width, MAX_DIMENSION);
-            height = Math.min(height, MAX_DIMENSION);
-
-            setCustomWidth(width);
-            setCustomHeight(height);
-
-            onStart({
-                width: width,
-                height: height
-            });
-        } else {
-            const preset = PRESETS.find(p => p.id === selectedId);
-            if (preset) onStart({ width: preset.width, height: preset.height });
-        }
-    };
-
-    return (
-        <div className="fixed inset-0 z-[1] flex items-center justify-center bg-black/90 backdrop-blur-md overflow-hidden">
-
-            {/* --- FONDO DECORATIVO --- */}
-            {/* Círculo Azul Superior Izquierdo */}
-            <div className="absolute z-0 -top-32 -left-32 w-[500px] h-[500px] bg-sky-800/20 rounded-full blur-[120px] pointer-events-none"></div>
-
-            {/* Círculo Azul Inferior Derecho */}
-            <div className="absolute z-0 -bottom-40 -right-40 w-[600px] h-[600px] bg-blue-700/20 rounded-full blur-[150px] pointer-events-none"></div>
-
-            <div className="absolute z-0 -top-40 -right-0 w-[500px] h-[500px] bg-purple-800/20 rounded-full blur-[130px] pointer-events-none"></div>
-
-            {/* Texto Gigante Decorativo Repetido (Patrón Tapiz) */}
-            <div className="absolute inset-[-50%] flex flex-col-reverse items-center justify-center pointer-events-none select-none z-[3] rotate-[-3deg]">
-                {/* Creamos 20 filas hacia abajo */}
-                {[...Array(20)].map((_, rowIndex) => (
-                    <div
-                        key={rowIndex}
-                        className={`flex whitespace-nowrap gap-4 mb-1 ${
-                            // Condición: Si la fila es par, se desplaza a la izquierda. Si es impar, a la derecha.
-                            rowIndex % 2 === 0 ? '-translate-x-[12vw]' : 'translate-x-[4vw]'
-                            }`}
-                    >
-                        {/* Repetimos el patrón de palabras 6 veces por fila */}
-                        {[...Array(6)].map((_, colIndex) => (
-                            <React.Fragment key={colIndex}>
-                                <span className="text-sky-500/[0.01] font-black text-[3vw] leading-none blur-[2px]">
-                                    LEARN
-                                </span>
-                                <span className="text-sky-500/[0.01] font-black text-[3vw] leading-none blur-[2px]">
-                                    THINK
-                                </span>
-                                <span className="text-sky-500/[0.01] font-black text-[3vw] leading-none blur-[2px]">
-                                    BUILD
-                                </span>
-                                <span className="text-sky-500/[0.01] font-black text-[3vw] leading-none blur-[2px]">
-                                    DRAW
-                                </span>
-                            </React.Fragment>
-                        ))}
-                    </div>
-                ))}
-            </div>
-            {/* -------------------------------------- */}
-
-            {/* Modal Principal (Se le añade relative y z-10 para estar sobre el fondo) */}
-            <div className="relative z-10 bg-neutral-950 border border-neutral-700 w-[600px] rounded-2xl flex flex-col overflow-hidden shadow-[0px_50px_900px_rgba(0,0,0,0.8)]">
-
-                {/* Cabecera */}
-                <div className="px-6 py-5 border-b border-neutral-800 bg-neutral-950">
-                    <h2 className="text-xl text-sky-400 font-bold tracking-widest flex items-center gap-3">
-                        <FaExpandArrowsAlt /> NEW CANVAS
-                    </h2>
-                    <p className="text-sm text-neutral-400 mt-1">
-                        Select dimensions for your new artwork.
-                    </p>
-                </div>
-
-                {/* Cuerpo */}
-                <div className="p-6">
-                    <div className="grid grid-cols-2 gap-3">
-                        {PRESETS.map((preset) => (
-                            <button
-                                key={preset.id}
-                                onClick={() => setSelectedId(preset.id)}
-                                className={`flex flex-row items-center gap-3 p-6 rounded-xl border transition-all text-left cursor-pointer ${selectedId === preset.id
-                                    ? 'bg-sky-900/20 border-sky-500 shadow-[0_0_15px_rgba(14,165,233,0.15)]'
-                                    : 'bg-neutral-800/50 border-transparent hover:bg-neutral-800'
-                                    }`}
-                            >
-                                <div className={`text-3xl mb-0 ${selectedId === preset.id ? 'text-sky-400' : 'text-neutral-500'}`}>
-                                    {preset.icon}
-                                </div>
-                                <div className="flex flex-col">
-                                    <span className={`font-bold ${selectedId === preset.id ? 'text-sky-400' : 'text-neutral-200'}`}>{preset.name}</span>
-                                    <span className="text-xs text-neutral-500 font-mono mt-1">
-                                        {preset.width} x {preset.height} px ({preset.ratio})
-                                    </span>
-                                </div>
-                            </button>
-                        ))}
-
-                        {/* Opción Personalizada */}
-                        <div
-                            onClick={() => setSelectedId('custom')}
-                            className={`flex flex-row items-center gap-4 p-6 rounded-xl border transition-all text-left cursor-pointer ${selectedId === 'custom'
-                                    ? 'bg-sky-900/20 border-sky-500 shadow-[0_0_15px_rgba(14,165,233,0.15)]'
-                                    : 'bg-neutral-800/50 border-transparent hover:bg-neutral-800'
-                                }`}
-                        >
-                            {/* Columna Izquierda: Icono */}
-                            <div className={`text-2xl ${selectedId === 'custom' ? 'text-sky-400' : 'text-neutral-500'}`}>
-                                <FaImage />
-                            </div>
-
-                            {/* Columna Derecha: Título e Inputs */}
-                            <div className="flex flex-col w-full">
-                                <span className={`font-bold ${selectedId === 'custom' ? 'text-sky-400' : 'text-neutral-200'} mb-1`}>
-                                    Custom
-                                </span>
-
-                                <div className="flex items-center gap-3 w-full">
-                                    {/* Input Ancho */}
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-neutral-500 font-bold tracking-widest block mb-1">
-                                            WIDTH (PX)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            value={customWidth}
-                                            onChange={(e) => setCustomWidth(e.target.value)}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setSelectedId('custom');
-                                            }}
-                                            max={MAX_DIMENSION}
-                                            min={MIN_DIMENSION}
-                                            disabled={selectedId !== 'custom'}
-                                            className="w-full bg-neutral-900/80 border border-neutral-700/50 rounded-lg px-3 py-1.5 text-sm text-white focus:border-sky-500 focus:bg-neutral-950 focus:shadow-[0_0_10px_rgba(14,165,233,0.1)] outline-none transition-all disabled:opacity-40"
-                                        />
-                                    </div>
-
-                                    {/* Separador */}
-                                    <span className="text-neutral-600 font-bold mt-4">×</span>
-
-                                    {/* Input Alto */}
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-neutral-500 font-bold tracking-widest block mb-1">
-                                            HEIGHT (PX)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            value={customHeight}
-                                            onChange={(e) => setCustomHeight(e.target.value)}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setSelectedId('custom');
-                                            }}
-                                            max={MAX_DIMENSION}
-                                            min={MIN_DIMENSION}
-                                            disabled={selectedId !== 'custom'}
-                                            className="w-full bg-neutral-900/80 border border-neutral-700/50 rounded-lg px-3 py-1.5 text-sm text-white focus:border-sky-500 focus:bg-neutral-950 focus:shadow-[0_0_10px_rgba(14,165,233,0.1)] outline-none transition-all disabled:opacity-40"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Footer */}
-                <div className="px-6 py-4 bg-neutral-950 border-t border-neutral-800 flex justify-between items-center">
-                    {/* Botón Importar Proyecto (.brick) directamente al abrir */}
-                    <button
-                        onClick={onImport}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-neutral-900 border border-neutral-800 hover:border-sky-500 hover:bg-sky-950/20 text-sky-400 rounded-lg font-bold tracking-wider cursor-pointer transition-all duration-300 text-xs uppercase"
-                    >
-                        <FaFolderOpen /> OPEN PROJECT (.brick)
-                    </button>
-
-                    <button
-                        onClick={handleStart}
-                        className="flex items-center gap-2 px-8 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg font-bold tracking-wider cursor-pointer transition-all shadow-[0_0_15px_rgba(14,165,233,0.4)]"
-                    >
-                        <FaCheck /> CREATE CANVAS
-                    </button>
-                </div>
-            </div>
-
-            {/* Créditos en la esquina inferior derecha */}
-            <div className="absolute bottom-6 right-6 z-[10] flex items-center gap-2 text-neutral-500 text-xs font-mono select-none">
-                <span>brick.draw by</span>
-                <a
-                    href="https://github.com/plynte-labs"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-bold transition-colors"
-                >
-                    <FaGithub className="text-sm" /> @plynte-labs
-                </a>
-            </div>
-        </div>
+  const activePresetId = useMemo(() => {
+    const match = PRESETS.find(
+      (p) => p.width === safeWidth && p.height === safeHeight
     );
+    return match?.id ?? null;
+  }, [safeWidth, safeHeight]);
+
+  const previewMetrics = useMemo(() => {
+    const maxBoxW = 148;
+    const maxBoxH = 112;
+    const scale = Math.min(maxBoxW / safeWidth, maxBoxH / safeHeight);
+    const boxW = Math.max(24, Math.round(safeWidth * scale));
+    const boxH = Math.max(24, Math.round(safeHeight * scale));
+    const orientation =
+      safeWidth === safeHeight
+        ? "Cuadrado"
+        : safeWidth > safeHeight
+          ? "Horizontal"
+          : "Vertical";
+    const megapixels = ((safeWidth * safeHeight) / 1_000_000).toFixed(2);
+    const ratioLabel =
+      PRESETS.find((p) => p.id === activePresetId)?.ratio ??
+      formatAspectRatio(safeWidth, safeHeight);
+
+    return { boxW, boxH, orientation, megapixels, ratioLabel };
+  }, [safeWidth, safeHeight, activePresetId]);
+
+  const handleSelectPreset = (presetId: string | null) => {
+    if (!presetId) return;
+    const preset = PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setWidth(preset.width);
+    setHeight(preset.height);
+  };
+
+  const handleSwapDimensions = () => {
+    setWidth(safeHeight);
+    setHeight(safeWidth);
+  };
+
+  const handleStart = () => {
+    const finalW = clampDimension(width, 1080);
+    const finalH = clampDimension(height, 1440);
+    setWidth(finalW);
+    setHeight(finalH);
+    onStart({ width: finalW, height: finalH });
+  };
+
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden bg-neutral-950/95 p-4 backdrop-blur-md">
+      {/* Ambient Studio Lighting */}
+      <div className="pointer-events-none absolute -left-32 -top-32 z-0 h-[480px] w-[480px] rounded-full bg-sky-700/15 blur-[130px]" />
+      <div className="pointer-events-none absolute -bottom-40 -right-40 z-0 h-[560px] w-[560px] rounded-full bg-indigo-700/15 blur-[150px]" />
+      <div className="pointer-events-none absolute right-10 -top-24 z-0 h-[360px] w-[360px] rounded-full bg-cyan-600/10 blur-[120px]" />
+
+      {/* Subtle Blueprint Grid */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 opacity-[0.18]"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.35) 1px, transparent 0)",
+          backgroundSize: "24px 24px",
+        }}
+      />
+
+      {/* Main Studio Card */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleStart();
+        }}
+        className="relative z-10 flex max-h-[calc(100%-1rem)] w-[min(52rem,100%)] flex-col overflow-hidden rounded-2xl border border-neutral-700/80 bg-neutral-900/95 text-neutral-100 shadow-[0_28px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+      >
+        {/* Header */}
+        <header className="flex items-center justify-between gap-4 border-b border-neutral-800/90 bg-neutral-950/85 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/35 bg-gradient-to-br from-sky-500/20 to-indigo-500/20 text-base text-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.2)]">
+              <FaExpandArrowsAlt aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold uppercase tracking-[0.16em] text-sky-300">
+                NEW CANVAS · ESTUDIO
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-400">
+                Elige un formato predefinido o ajusta las dimensiones exactas de tu lienzo.
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden items-center gap-2 sm:flex">
+            <span className="rounded-lg border border-neutral-800 bg-neutral-900/90 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-neutral-300">
+              {safeWidth} × {safeHeight} px
+            </span>
+            <span className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 font-mono text-[11px] font-semibold text-sky-300">
+              {previewMetrics.ratioLabel}
+            </span>
+          </div>
+        </header>
+
+        {/* Body */}
+        <div className="custom-scrollbar flex flex-col gap-4 overflow-y-auto overflow-x-hidden p-6">
+          {/* 1. Preset Gallery (6-card balanced grid with @ui-sdk StudioPillGroup) */}
+          <section className="flex flex-col gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                Formatos rápidos
+              </span>
+              <span className="font-mono text-[10px] text-neutral-500 truncate">
+                {activePresetId
+                  ? PRESETS.find((p) => p.id === activePresetId)?.name
+                  : "Medida personalizada"}
+              </span>
+            </div>
+
+            <StudioPillGroup
+              aria-label="Formatos de lienzo"
+              value={activePresetId}
+              onValueChange={handleSelectPreset}
+              className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+            >
+              {PRESETS.map((preset) => {
+                const Icon = preset.icon;
+                return (
+                  <StudioPillItem
+                    key={preset.id}
+                    value={preset.id}
+                    className="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-neutral-800/90 bg-neutral-950/65 p-3.5 text-left transition-all hover:border-neutral-700 hover:bg-neutral-800/75 data-[checked]:border-sky-400/60 data-[checked]:bg-gradient-to-br data-[checked]:from-sky-500/15 data-[checked]:to-indigo-500/15 data-[checked]:shadow-[0_0_20px_rgba(56,189,248,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900/90 text-base text-neutral-400 transition-colors group-hover:text-neutral-200 group-data-[checked]:border-sky-400/40 group-data-[checked]:bg-sky-500/15 group-data-[checked]:text-sky-300">
+                      <Icon
+                        className={preset.rotateIcon ? "rotate-90" : undefined}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold text-neutral-200 group-data-[checked]:text-sky-200">
+                        {preset.name}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-neutral-400">
+                        {preset.width}×{preset.height}
+                        <span className="ml-1.5 text-neutral-500">
+                          ({preset.ratio})
+                        </span>
+                      </div>
+                    </div>
+                  </StudioPillItem>
+                );
+              })}
+            </StudioPillGroup>
+          </section>
+
+          {/* 2. Collapsible Custom Dimensions & Proportional Preview */}
+          <Collapsible
+            open={isCustomOpen}
+            onOpenChange={setIsCustomOpen}
+            className="min-w-0 overflow-hidden rounded-2xl border border-neutral-800/90 bg-neutral-950/60"
+          >
+            <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 text-xs text-sky-400">
+                  <FaSlidersH aria-hidden="true" />
+                </span>
+                <span className="truncate text-[11px] font-bold uppercase tracking-wider text-neutral-300">
+                  Dimensiones personalizadas
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2.5">
+                <span className="rounded-md border border-neutral-800 bg-neutral-900/90 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-neutral-300">
+                  {safeWidth} × {safeHeight} px · {previewMetrics.ratioLabel} ·{" "}
+                  {previewMetrics.megapixels} MP
+                </span>
+                <FaChevronDown
+                  className="text-[10px] text-neutral-500 transition-transform duration-200 group-data-[open]:rotate-180 group-hover:text-neutral-300"
+                  aria-hidden="true"
+                />
+              </div>
+            </CollapsibleTrigger>
+
+            <CollapsiblePanel className="border-t border-neutral-800/80 p-4">
+              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[10.5rem_1fr]">
+                {/* Compact Proportional Aspect-Ratio Stage */}
+                <div className="flex min-w-0 flex-col items-center justify-between gap-2 rounded-xl border border-neutral-800/80 bg-neutral-900/70 p-2.5">
+                  <div className="flex h-28 w-full items-center justify-center">
+                    <div
+                      className="relative flex items-center justify-center rounded-md border border-sky-400/60 bg-gradient-to-br from-neutral-800 via-neutral-900 to-neutral-950 shadow-[0_0_20px_rgba(56,189,248,0.16)] transition-all duration-200"
+                      style={{
+                        width: `${Math.round(previewMetrics.boxW * 0.85)}px`,
+                        height: `${Math.round(previewMetrics.boxH * 0.85)}px`,
+                      }}
+                    >
+                      <span className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-sky-400/15" />
+                      <span className="pointer-events-none absolute inset-y-0 right-1/3 w-px bg-sky-400/15" />
+                      <span className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-sky-400/15" />
+                      <span className="pointer-events-none absolute inset-x-0 bottom-1/3 h-px bg-sky-400/15" />
+
+                      <span className="rounded bg-neutral-950/80 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-300">
+                        {previewMetrics.ratioLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex w-full items-center justify-between border-t border-neutral-800/80 pt-1.5 font-mono text-[10px] text-neutral-400">
+                    <span>{previewMetrics.orientation}</span>
+                    <span>{previewMetrics.megapixels} MP</span>
+                  </div>
+                </div>
+
+                {/* Precision Dimension Controls (@ui-sdk/react/number-input) */}
+                <div className="flex min-w-0 flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                      Medida exacta
+                    </span>
+                    <span className="truncate font-mono text-[10px] text-neutral-500">
+                      {MIN_DIMENSION}–{MAX_DIMENSION} px · Arrastra etiqueta
+                    </span>
+                  </div>
+
+                  <div className="flex min-w-0 flex-col items-stretch gap-2.5 sm:flex-row sm:items-end">
+                    {/* Width NumberInput */}
+                    <Field className="min-w-0 flex-1">
+                      <NumberInput
+                        value={width}
+                        onValueChange={(next) => setWidth(next)}
+                        onValueCommit={(next) =>
+                          setWidth(clampDimension(next, 1080))
+                        }
+                        min={MIN_DIMENSION}
+                        max={MAX_DIMENSION}
+                        step={1}
+                        largeStep={100}
+                        smallStep={1}
+                        wheel
+                        format={{ useGrouping: false, maximumFractionDigits: 0 }}
+                        className="flex min-w-0 flex-col gap-1.5"
+                      >
+                        <NumberInputScrubArea
+                          pixelsPerStep={2}
+                          className="inline-flex w-fit cursor-ew-resize select-none items-center gap-1.5"
+                        >
+                          <FieldLabel className="cursor-ew-resize text-[10px] font-bold uppercase tracking-wider text-neutral-400 transition-colors hover:text-sky-300">
+                            Ancho (PX)
+                          </FieldLabel>
+                        </NumberInputScrubArea>
+
+                        <NumberInputGroup className="flex h-9 min-w-0 items-center overflow-hidden rounded-xl border border-neutral-700/80 bg-neutral-900/90 focus-within:border-sky-500/70 focus-within:ring-2 focus-within:ring-sky-500/20">
+                          <NumberInputDecrement
+                            aria-label="Reducir ancho"
+                            className="flex h-full w-8 shrink-0 cursor-pointer items-center justify-center border-r border-neutral-800 text-[10px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <FaMinus aria-hidden="true" />
+                          </NumberInputDecrement>
+                          <NumberInputControl
+                            aria-label="Ancho en píxeles"
+                            className="h-full w-full min-w-0 flex-1 bg-transparent px-2 text-center font-mono text-xs font-bold tabular-nums text-neutral-100 outline-none"
+                          />
+                          <NumberInputIncrement
+                            aria-label="Aumentar ancho"
+                            className="flex h-full w-8 shrink-0 cursor-pointer items-center justify-center border-l border-neutral-800 text-[10px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <FaPlus aria-hidden="true" />
+                          </NumberInputIncrement>
+                        </NumberInputGroup>
+                      </NumberInput>
+                    </Field>
+
+                    {/* Swap Orientation Button */}
+                    <StudioTooltip label="Invertir ancho y alto" side="top">
+                      <button
+                        type="button"
+                        onClick={handleSwapDimensions}
+                        aria-label="Invertir ancho y alto"
+                        className="flex h-9 w-full shrink-0 cursor-pointer items-center justify-center rounded-xl border border-neutral-700/80 bg-neutral-900/90 px-3 text-xs text-sky-400 transition-colors hover:border-sky-500/50 hover:bg-neutral-800 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 sm:w-9 sm:px-0"
+                      >
+                        <FaExchangeAlt aria-hidden="true" />
+                      </button>
+                    </StudioTooltip>
+
+                    {/* Height NumberInput */}
+                    <Field className="min-w-0 flex-1">
+                      <NumberInput
+                        value={height}
+                        onValueChange={(next) => setHeight(next)}
+                        onValueCommit={(next) =>
+                          setHeight(clampDimension(next, 1440))
+                        }
+                        min={MIN_DIMENSION}
+                        max={MAX_DIMENSION}
+                        step={1}
+                        largeStep={100}
+                        smallStep={1}
+                        wheel
+                        format={{ useGrouping: false, maximumFractionDigits: 0 }}
+                        className="flex min-w-0 flex-col gap-1.5"
+                      >
+                        <NumberInputScrubArea
+                          pixelsPerStep={2}
+                          className="inline-flex w-fit cursor-ew-resize select-none items-center gap-1.5"
+                        >
+                          <FieldLabel className="cursor-ew-resize text-[10px] font-bold uppercase tracking-wider text-neutral-400 transition-colors hover:text-sky-300">
+                            Alto (PX)
+                          </FieldLabel>
+                        </NumberInputScrubArea>
+
+                        <NumberInputGroup className="flex h-9 min-w-0 items-center overflow-hidden rounded-xl border border-neutral-700/80 bg-neutral-900/90 focus-within:border-sky-500/70 focus-within:ring-2 focus-within:ring-sky-500/20">
+                          <NumberInputDecrement
+                            aria-label="Reducir alto"
+                            className="flex h-full w-8 shrink-0 cursor-pointer items-center justify-center border-r border-neutral-800 text-[10px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <FaMinus aria-hidden="true" />
+                          </NumberInputDecrement>
+                          <NumberInputControl
+                            aria-label="Alto en píxeles"
+                            className="h-full w-full min-w-0 flex-1 bg-transparent px-2 text-center font-mono text-xs font-bold tabular-nums text-neutral-100 outline-none"
+                          />
+                          <NumberInputIncrement
+                            aria-label="Aumentar alto"
+                            className="flex h-full w-8 shrink-0 cursor-pointer items-center justify-center border-l border-neutral-800 text-[10px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <FaPlus aria-hidden="true" />
+                          </NumberInputIncrement>
+                        </NumberInputGroup>
+                      </NumberInput>
+                    </Field>
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-neutral-500">
+                    Usa la rueda del ratón, los botones{" "}
+                    <span className="font-mono text-neutral-400">− / +</span> (con{" "}
+                    <span className="font-mono text-neutral-400">Shift</span>{" "}
+                    avanza de 100px) o arrastra la etiqueta{" "}
+                    <span className="text-neutral-400">Ancho / Alto</span>.
+                  </p>
+                </div>
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
+        </div>
+
+        {/* Footer */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800/90 bg-neutral-950/90 px-6 py-4">
+          <button
+            type="button"
+            onClick={onImport}
+            className="flex cursor-pointer items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/90 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-sky-400 transition-all hover:border-sky-500/60 hover:bg-sky-950/30 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
+            <FaFolderOpen aria-hidden="true" />
+            <span>OPEN PROJECT (.brick)</span>
+          </button>
+
+          <button
+            type="submit"
+            className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-[0_0_24px_rgba(56,189,248,0.35)] transition-all hover:from-sky-400 hover:to-indigo-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+          >
+            <FaCheck aria-hidden="true" />
+            <span>CREATE CANVAS</span>
+          </button>
+        </footer>
+      </form>
+
+      {/* Bottom-Right Credits */}
+      <div className="absolute bottom-4 right-6 z-10 flex select-none items-center gap-2 font-mono text-xs text-neutral-500">
+        <span>brick.draw by</span>
+        <a
+          href="https://github.com/plynte-labs"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 font-bold text-sky-400 transition-colors hover:text-sky-300"
+        >
+          <FaGithub className="text-sm" aria-hidden="true" /> @plynte-labs
+        </a>
+      </div>
+    </div>
+  );
 };
